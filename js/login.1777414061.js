@@ -96,43 +96,144 @@
 		return inputs;
 	}
 	
-	var wfls_init_captcha = function(actionCallback, log) {
+	function wfls_set_captcha_token(token, log) {
+		var tokenField = $('#wfls-captcha-token');
+		if (tokenField.length) {
+			tokenField.val(token);
+		}
+		else {
+			if (log.length) {
+				tokenField = $('<input type="hidden" name="wfls-captcha-token" id="wfls-captcha-token" />');
+				tokenField.val(token);
+				log.parent().append(tokenField);
+			}
+		}
+	}
+
+	var wfls_hcaptcha_widget_id = null;
+	var wfls_hcaptcha_render_attempts = 0;
+	function wfls_hcaptcha_container(log) {
+		var container = $('#wfls-hcaptcha-container');
+		if (container.length) {
+			return container;
+		}
+		if (!log.length) {
+			return container;
+		}
+
+		container = $('<div id="wfls-hcaptcha-container" class="h-captcha"></div>');
+		container.css('margin', '0 0 16px');
+		$('body').addClass('wfls-hcaptcha-login');
+		$('#login').css({
+			width: '352px',
+			maxWidth: 'calc(100% - 40px)'
+		});
+		if (loginLocator.locate()) {
+			var password = loginLocator.getExtra('password');
+			if (password && password.length) {
+				password.parent().after(container);
+				return container;
+			}
+		}
+
+		log.parent().after(container);
+		return container;
+	}
+
+	function wfls_render_hcaptcha(log) {
+		if (typeof log === 'undefined')
+			log = getRelevantInputs();
+		var container = wfls_hcaptcha_container(log);
+		if (!container.length || typeof hcaptcha !== 'object' || typeof hcaptcha.render !== 'function') {
+			return false;
+		}
+		if (wfls_hcaptcha_widget_id === null) {
+			wfls_hcaptcha_widget_id = hcaptcha.render(container.get(0), {
+				sitekey: WFLSVars.hcaptchasitekey,
+				callback: function(token) {
+					wfls_set_captcha_token(token, log);
+				},
+				'expired-callback': function() {
+					wfls_set_captcha_token('', log);
+				},
+				'error-callback': function() {
+					wfls_set_captcha_token('', log);
+				}
+			});
+		}
+		return true;
+	}
+
+	function wfls_prepare_hcaptcha(log) {
+		if (wfls_render_hcaptcha(log)) {
+			return;
+		}
+		if (wfls_hcaptcha_render_attempts++ < 40) {
+			setTimeout(function() {
+				wfls_prepare_hcaptcha(log);
+			}, 250);
+		}
+	}
+
+	var wfls_init_hcaptcha = function(actionCallback, log) {
+		if (typeof log === 'undefined')
+			log = getRelevantInputs();
+		if (wfls_render_hcaptcha(log) && typeof hcaptcha.getResponse === 'function') {
+			if (typeof actionCallback !== 'function') {
+				if (wfls_hcaptcha_widget_id !== null && typeof hcaptcha.reset === 'function') {
+					hcaptcha.reset(wfls_hcaptcha_widget_id);
+				}
+				wfls_set_captcha_token('', log);
+				return;
+			}
+
+			var response = hcaptcha.getResponse(wfls_hcaptcha_widget_id);
+			if (response) {
+				wfls_set_captcha_token(response, log);
+				actionCallback(true);
+				return;
+			}
+
+			$('.wfls-login-message').remove();
+			showLoginMessage(__('Please complete the hCaptcha verification.'), 'error');
+			actionCallback(false);
+			return;
+		}
+
+		wfls_set_captcha_token('', log);
+		if (typeof actionCallback === 'function') {
+			$('.wfls-login-message').remove();
+			showLoginMessage(__('hCaptcha could not be loaded. Please refresh the page and try again.'), 'error');
+			actionCallback(false);
+		}
+	};
+
+	var wfls_init_recaptcha = function(actionCallback, log) {
 		if (typeof log === 'undefined')
 			log = getRelevantInputs();
 		if (typeof grecaptcha === 'object') {
 			grecaptcha.ready(function() {
 				grecaptcha.execute(WFLSVars.recaptchasitekey, {action: 'login'}).then(function(token) {
-					var tokenField = $('#wfls-captcha-token');
-					if (tokenField.length) {
-						tokenField.val(token);
-					}
-					else {
-						if (log.length) {
-							tokenField = $('<input type="hidden" name="wfls-captcha-token" id="wfls-captcha-token" />');
-							tokenField.val(token);
-							log.parent().append(tokenField);
-						}
-					}
+					wfls_set_captcha_token(token, log);
 
 					typeof actionCallback === 'function' && actionCallback(true);
 				});
 			});
 		}
 		else {
-			var tokenField = $('#wfls-captcha-token');
-			if (tokenField.length) {
-				tokenField.val('grecaptcha-missing');
-			}
-			else {
-				if (log.length) {
-					tokenField = $('<input type="hidden" name="wfls-captcha-token" id="wfls-captcha-token" />');
-					tokenField.val('grecaptcha-missing');
-					log.parent().append(tokenField);
-				}
-			}
+			wfls_set_captcha_token('grecaptcha-missing', log);
 
 			typeof actionCallback === 'function' && actionCallback(true);
 		}
+	};
+
+	var wfls_init_captcha = function(actionCallback, log) {
+		if (WFLSVars.captchaprovider === 'hcaptcha') {
+			wfls_init_hcaptcha(actionCallback, log);
+			return;
+		}
+
+		wfls_init_recaptcha(actionCallback, log);
 	};
 
 	function showLoginMessage(messageHtml, type) {
@@ -445,7 +546,13 @@
 			var loginBlocker = new FormBlocker(loginLocator.getForm(), '#wp-submit,[type=submit][name=login]', true);
 			loginBlocker.initialize(function() {
 				if (parseInt(WFLSVars.useCAPTCHA)) {
-					wfls_init_captcha(function() { wfls_query_ajax(loginBlocker); });
+					wfls_init_captcha(function(ready) {
+						if (ready === false) {
+							loginBlocker.unblock();
+							return;
+						}
+						wfls_query_ajax(loginBlocker);
+					});
 				}
 				else {
 					wfls_query_ajax(loginBlocker);
@@ -458,7 +565,11 @@
 			var registrationBlocker = new FormBlocker(registrationLocator.getForm(), '[type=submit]');
 			registrationBlocker.initialize(function() {
 				wfls_init_captcha(
-					function() {
+					function(ready) {
+						if (ready === false) {
+							registrationBlocker.unblock();
+							return;
+						}
 						registrationBlocker.release();
 						registrationBlocker.clickSubmit();
 					},
@@ -482,6 +593,9 @@
 
 		if (parseInt(WFLSVars.useCAPTCHA)) {
 			wfls_init_captcha_contact();
+			if (WFLSVars.captchaprovider === 'hcaptcha') {
+				wfls_prepare_hcaptcha();
+			}
 		}
 	});
 })(jQuery);

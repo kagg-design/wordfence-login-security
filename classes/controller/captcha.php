@@ -6,7 +6,10 @@ class Controller_CAPTCHA {
 	const RESPONSE_MODE_ALLOW = 'allow';
 	const RESPONSE_MODE_REQUIRE_VERIFICATION = 'verify';
 	
+	const PROVIDER_RECAPTCHA = 'recaptcha';
+	const PROVIDER_HCAPTCHA = 'hcaptcha';
 	const RECAPTCHA_ENDPOINT = 'https://www.google.com/recaptcha/api/siteverify';
+	const HCAPTCHA_ENDPOINT = 'https://api.hcaptcha.com/siteverify';
 	
 	/**
 	 * Returns the singleton Controller_CAPTCHA.
@@ -29,7 +32,22 @@ class Controller_CAPTCHA {
 	public function enabled() {
 		$key = $this->site_key();
 		$secret = $this->_secret();
-		return Controller_Settings::shared()->get_bool(Controller_Settings::OPTION_ENABLE_AUTH_CAPTCHA) && !empty($key) && !empty($secret);
+		$enabled = $this->provider() === self::PROVIDER_HCAPTCHA ?
+			Controller_Settings::shared()->get_bool(Controller_Settings::OPTION_ENABLE_HCAPTCHA) :
+			Controller_Settings::shared()->get_bool(Controller_Settings::OPTION_ENABLE_AUTH_CAPTCHA);
+		return $enabled && !empty($key) && !empty($secret);
+	}
+
+	/**
+	 * Returns the configured CAPTCHA provider.
+	 *
+	 * @return string
+	 */
+	public function provider() {
+		if (Controller_Settings::shared()->get_bool(Controller_Settings::OPTION_ENABLE_HCAPTCHA)) {
+			return self::PROVIDER_HCAPTCHA;
+		}
+		return self::PROVIDER_RECAPTCHA;
 	}
 	
 	/**
@@ -38,6 +56,9 @@ class Controller_CAPTCHA {
 	 * @return string|bool
 	 */
 	public function site_key() {
+		if ($this->provider() === self::PROVIDER_HCAPTCHA) {
+			return Controller_Settings::shared()->get(Controller_Settings::OPTION_HCAPTCHA_SITE_KEY);
+		}
 		return Controller_Settings::shared()->get(Controller_Settings::OPTION_RECAPTCHA_SITE_KEY);
 	}
 	
@@ -47,6 +68,9 @@ class Controller_CAPTCHA {
 	 * @return string|bool
 	 */
 	protected function _secret() {
+		if ($this->provider() === self::PROVIDER_HCAPTCHA) {
+			return Controller_Settings::shared()->get(Controller_Settings::OPTION_HCAPTCHA_SECRET);
+		}
 		return Controller_Settings::shared()->get(Controller_Settings::OPTION_RECAPTCHA_SECRET);
 	}
 	
@@ -84,8 +108,14 @@ class Controller_CAPTCHA {
 				'response' => $token,
 				'remoteip' => Model_Request::current()->ip(),
 			);
+			$endpoint = self::RECAPTCHA_ENDPOINT;
+
+			if ($this->provider() === self::PROVIDER_HCAPTCHA) {
+				$endpoint = self::HCAPTCHA_ENDPOINT;
+				$payload['sitekey'] = $this->site_key();
+			}
 			
-			$response = wp_remote_post(self::RECAPTCHA_ENDPOINT,
+			$response = wp_remote_post($endpoint,
 				array(
 					'body'    => $payload,
 					'headers' => array(
@@ -100,6 +130,9 @@ class Controller_CAPTCHA {
 				$decoded = @json_decode($jsonResponse, true);
 				if (is_array($decoded) && isset($decoded['success'])) {
 					if ($decoded['success']) {
+						if ($this->provider() === self::PROVIDER_HCAPTCHA) {
+							return isset($decoded['score']) ? (float) $decoded['score'] : 1.0;
+						}
 						if (isset($decoded['score']) && isset($decoded['action']) && $decoded['action'] == $action) {
 							return (float) $decoded['score'];
 						}

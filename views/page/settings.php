@@ -15,4 +15,5 @@ if (!defined('WORDFENCE_LS_VERSION')) { exit; }
 	<!-- begin options content -->
 	<div id="wfls-options" class="wordfence-vue-wrapper" data-base-component="WFLSOptions"></div>
 	<!-- end options content -->
+	<?php echo \WordfenceLS\Model_View::create('settings/hcaptcha-ui', array())->render(); ?>
 </div>

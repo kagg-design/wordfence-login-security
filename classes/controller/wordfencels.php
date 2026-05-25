@@ -362,7 +362,12 @@ END
 	public function _login_enqueue_scripts() {
 		$useCAPTCHA = Controller_CAPTCHA::shared()->enabled();
 		if ($useCAPTCHA) {
-			wp_enqueue_script('wordfence-ls-recaptcha', 'https://www.google.com/recaptcha/api.js?render=' . urlencode(Controller_Settings::shared()->get(Controller_Settings::OPTION_RECAPTCHA_SITE_KEY)));
+			if (Controller_CAPTCHA::shared()->provider() === Controller_CAPTCHA::PROVIDER_HCAPTCHA) {
+				wp_enqueue_script('wordfence-ls-hcaptcha', 'https://js.hcaptcha.com/1/api.js?render=explicit');
+			}
+			else {
+				wp_enqueue_script('wordfence-ls-recaptcha', 'https://www.google.com/recaptcha/api.js?render=' . urlencode(Controller_Settings::shared()->get(Controller_Settings::OPTION_RECAPTCHA_SITE_KEY)));
+			}
 		}
 		
 		if ($useCAPTCHA || Controller_Users::shared()->any_2fa_active()) {
@@ -390,7 +395,9 @@ END
 			wp_localize_script('wordfence-ls-login', 'WFLSVars', array(
 				'ajaxurl' => Utility_URL::relative_admin_url('admin-ajax.php'),
 				'nonce' => wp_create_nonce('wp-ajax'),
+				'captchaprovider' => Controller_CAPTCHA::shared()->provider(),
 				'recaptchasitekey' => Controller_Settings::shared()->get(Controller_Settings::OPTION_RECAPTCHA_SITE_KEY),
+				'hcaptchasitekey' => Controller_Settings::shared()->get(Controller_Settings::OPTION_HCAPTCHA_SITE_KEY),
 				'useCAPTCHA' => $useCAPTCHA,
 				'allowremember' => Controller_Settings::shared()->get_bool(Controller_Settings::OPTION_REMEMBER_DEVICE_ENABLED),
 				'verification' => $verification,
@@ -425,6 +432,7 @@ END
 		$assets[] = Model_Script::create('wordfence-ls-admin', Model_Asset::js('admin.js'), array('jquery'), WORDFENCE_LS_VERSION)
 			->withTranslation('You have unsaved changes to your options. If you leave this page, those changes will be lost.', __('You have unsaved changes to your options. If you leave this page, those changes will be lost.', 'wordfence-login-security'))
 			->setTranslationObjectName('WFLS_ADMIN_TRANSLATIONS');
+		$assets[] = Model_Script::create('wordfence-ls-hcaptcha-settings', Model_Asset::js('hcaptcha-settings-ui.js'), array('jquery'), WORDFENCE_LS_VERSION);
 		$registered = array(
 			Model_Script::create('chart-js', Model_Asset::js('chart.umd.js'), array('jquery'), '4.2.1')->setRegistered(),
 		);

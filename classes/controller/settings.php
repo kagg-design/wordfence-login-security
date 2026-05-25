@@ -20,10 +20,13 @@ class Controller_Settings {
 	const OPTION_REMEMBER_DEVICE_DURATION = 'remember-device-duration';
 	const OPTION_ALLOW_XML_RPC = 'allow-xml-rpc';
 	const OPTION_ENABLE_AUTH_CAPTCHA = 'enable-auth-captcha';
+	const OPTION_ENABLE_HCAPTCHA = 'enable-hcaptcha';
 	const OPTION_CAPTCHA_TEST_MODE = 'recaptcha-test-mode';
 	const OPTION_RECAPTCHA_SITE_KEY = 'recaptcha-site-key';
 	const OPTION_RECAPTCHA_SECRET = 'recaptcha-secret';
 	const OPTION_RECAPTCHA_THRESHOLD = 'recaptcha-threshold';
+	const OPTION_HCAPTCHA_SITE_KEY = 'hcaptcha-site-key';
+	const OPTION_HCAPTCHA_SECRET = 'hcaptcha-secret';
 	const OPTION_DELETE_ON_DEACTIVATION = 'delete-deactivation';
 	const OPTION_PREFIX_REQUIRED_2FA_ROLE = 'required-2fa-role';
 	const OPTION_ENABLE_WOOCOMMERCE_INTEGRATION = 'enable-woocommerce-integration';
@@ -95,9 +98,12 @@ class Controller_Settings {
 			self::OPTION_REMEMBER_DEVICE_DURATION => 30 * 86400,
 			self::OPTION_ALLOW_XML_RPC => true,
 			self::OPTION_ENABLE_AUTH_CAPTCHA => false,
+			self::OPTION_ENABLE_HCAPTCHA => false,
 			self::OPTION_CAPTCHA_TEST_MODE => false,
 			self::OPTION_RECAPTCHA_SITE_KEY => '',
 			self::OPTION_RECAPTCHA_SECRET => '',
+			self::OPTION_HCAPTCHA_SITE_KEY => '',
+			self::OPTION_HCAPTCHA_SECRET => '',
 			self::OPTION_CAPTCHA_STATS => '{"counts": [0,0,0,0,0,0,0,0,0,0,0], "avg": 0}',
 			self::OPTION_RECAPTCHA_THRESHOLD => 0.5,
 			self::OPTION_LAST_SECRET_REFRESH => 0,
@@ -199,6 +205,7 @@ class Controller_Settings {
 			case self::OPTION_REMEMBER_DEVICE_ENABLED:
 			case self::OPTION_ALLOW_XML_RPC:
 			case self::OPTION_ENABLE_AUTH_CAPTCHA:
+			case self::OPTION_ENABLE_HCAPTCHA:
 			case self::OPTION_CAPTCHA_TEST_MODE:
 			case self::OPTION_DISMISSED_FRESH_INSTALL_MODAL:
 			case self::OPTION_DELETE_ON_DEACTIVATION:
@@ -268,6 +275,9 @@ class Controller_Settings {
 					return true;
 				}
 				return sprintf(/* translators: validation error */ __('An error was encountered while validating the reCAPTCHA site key: %s', 'wordfence-login-security'), $response->get_error_message());
+			case self::OPTION_HCAPTCHA_SITE_KEY:
+			case self::OPTION_HCAPTCHA_SECRET:
+				return is_string($value);
 			case self::OPTION_REQUIRE_2FA_USER_GRACE_PERIOD:
 				if (!is_numeric($value) || $value < 0 || $value > self::MAX_REQUIRE_2FA_USER_GRACE_PERIOD) {
 					return sprintf(/* translators: 1. Minimum number of days. 2. Maximum number of days. */ __('The grace period day limit must be between %1$d and %2$d.', 'wordfence-login-security'), 0, self::MAX_REQUIRE_2FA_USER_GRACE_PERIOD);
@@ -309,6 +319,7 @@ class Controller_Settings {
 			case self::OPTION_REMEMBER_DEVICE_ENABLED:
 			case self::OPTION_ALLOW_XML_RPC:
 			case self::OPTION_ENABLE_AUTH_CAPTCHA:
+			case self::OPTION_ENABLE_HCAPTCHA:
 			case self::OPTION_CAPTCHA_TEST_MODE:
 			case self::OPTION_DISMISSED_FRESH_INSTALL_MODAL:
 			case self::OPTION_DELETE_ON_DEACTIVATION:
@@ -352,6 +363,8 @@ class Controller_Settings {
 				return $dt->format('U');
 			case self::OPTION_RECAPTCHA_SITE_KEY:
 			case self::OPTION_RECAPTCHA_SECRET:
+			case self::OPTION_HCAPTCHA_SITE_KEY:
+			case self::OPTION_HCAPTCHA_SECRET:
 				return trim($value);
 		}
 		return $value;
@@ -373,6 +386,7 @@ class Controller_Settings {
 			case self::OPTION_REMEMBER_DEVICE_ENABLED:
 			case self::OPTION_ALLOW_XML_RPC:
 			case self::OPTION_ENABLE_AUTH_CAPTCHA:
+			case self::OPTION_ENABLE_HCAPTCHA:
 			case self::OPTION_CAPTCHA_TEST_MODE:
 			case self::OPTION_DISMISSED_FRESH_INSTALL_MODAL:
 			case self::OPTION_DELETE_ON_DEACTIVATION:
@@ -577,6 +591,9 @@ class Controller_Settings {
 			case self::OPTION_ENABLE_AUTH_CAPTCHA:
 				$before = $this->get($key);
 				$after = $value;
+				if ($after) {
+					$settings[self::OPTION_ENABLE_HCAPTCHA] = false;
+				}
 				
 				if ($before != $after) {
 					/**
@@ -588,6 +605,25 @@ class Controller_Settings {
 					 * @param bool $after The new value.
 					 */
 					do_action('wordfence_ls_captcha_enabled_toggled', $before, $after);
+				}
+				break;
+			case self::OPTION_ENABLE_HCAPTCHA:
+				$before = $this->get($key);
+				$after = $value;
+				if ($after) {
+					$settings[self::OPTION_ENABLE_AUTH_CAPTCHA] = false;
+				}
+
+				if ($before != $after) {
+					/**
+					 * Fires when the login hCaptcha is enabled/disabled.
+					 *
+					 * @since 1.1.16
+					 *
+					 * @param bool $before The previous value.
+					 * @param bool $after The new value.
+					 */
+					do_action('wordfence_ls_hcaptcha_enabled_toggled', $before, $after);
 				}
 				break;
 			case self::OPTION_RECAPTCHA_THRESHOLD:
